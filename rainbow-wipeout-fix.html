@@ -1,0 +1,56 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rainbow Wipeout</title><script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script><style>body{margin:0}#info{position:fixed;z-index:3;top:8px;left:8px;background:#28204e;color:white;padding:10px;border-radius:10px;font:14px sans-serif;pointer-events:none}</style></head><body><div id="info">Rainbow Wipeout · Push hands against surfaces to move · Enter VR</div>
+<script>
+AFRAME.registerComponent('course',{
+init:function(){
+ this.p=new THREE.Vector3(0,0,8);this.v=new THREE.Vector3();this.last={};this.keys={};this.stick={x:0,y:0};this.bounds=[];
+ this.tmp=new THREE.Vector3();this.q=new THREE.Quaternion();
+ window.addEventListener('keydown',e=>this.keys[e.code]=true);window.addEventListener('keyup',e=>this.keys[e.code]=false);
+ document.querySelector('#left').addEventListener('thumbstickmoved',e=>this.stick=e.detail);
+ this.el.sceneEl.addEventListener('enter-vr',()=>{this.last={};this.v.set(0,0,0)});
+},
+tick:function(t,dt){
+ if(!dt)return;let d=Math.min(dt/1000,.04),p=this.p,v=this.v,V=THREE.Vector3,scene=this.el.sceneEl,vr=scene.is('vr-mode');
+ let head=document.querySelector('#head');if(!head)return;
+ // One inexpensive world-space bounding box per obstacle per frame.
+ let blocks=window.blocks;this.bounds.length=blocks.length;
+ for(let i=0;i<blocks.length;i++){
+  let b=blocks[i],o=b.el.object3D;o.updateWorldMatrix(true,false);let m=o.matrixWorld.elements;
+  let x=m[12],y=m[13],z=m[14],hx=(Math.abs(m[0])*b.w+Math.abs(m[4])*b.h+Math.abs(m[8])*b.l)/2,hy=(Math.abs(m[1])*b.w+Math.abs(m[5])*b.h+Math.abs(m[9])*b.l)/2,hz=(Math.abs(m[2])*b.w+Math.abs(m[6])*b.h+Math.abs(m[10])*b.l)/2;
+  this.bounds[i]=[x-hx,x+hx,y-hy,y+hy,z-hz,z+hz];
+ }
+ const hit=(x,y,z,r)=>{let best=null,depth=0;for(let b of this.bounds){let dx=x-Math.max(b[0],Math.min(x,b[1])),dy=y-Math.max(b[2],Math.min(y,b[3])),dz=z-Math.max(b[4],Math.min(z,b[5]));let len=Math.sqrt(dx*dx+dy*dy+dz*dz);if(len>=r)continue;let dep=r-len;if(len<.00001){let ds=[x-b[0],b[1]-x,y-b[2],b[3]-y,z-b[4],b[5]-z],j=ds.indexOf(Math.min(...ds));dep=r+ds[j];dx=dy=dz=0;if(j===0)dx=-1;if(j===1)dx=1;if(j===2)dy=-1;if(j===3)dy=1;if(j===4)dz=-1;if(j===5)dz=1;}else{dx/=len;dy/=len;dz/=len;}if(dep>depth){depth=dep;best={x:dx,y:dy,z:dz,dep};}}return best;};
+ let q=new THREE.Quaternion();head.object3D.getWorldQuaternion(q);let f=new V(0,0,-1).applyQuaternion(q);f.y=0;f.normalize();let right=new V(-f.z,0,f.x);
+ if(vr){let push=new V(),n=0;for(let k of ['left','right']){let hand=document.querySelector('#'+k),hp=new V();hand.object3D.getWorldPosition(hp);let prev=this.last[k],c=hit(hp.x,hp.y,hp.z,.13);if(prev&&c){let delta=hp.clone().sub(prev),normal=new V(c.x,c.y,c.z);push.addScaledVector(normal,c.dep+Math.max(0,-delta.dot(normal)));n++;}this.last[k]=hp;}
+ if(n){push.multiplyScalar(1/n);if(push.length()>.18)push.setLength(.18);p.add(push);v.copy(push).multiplyScalar(1/d);if(v.length()>6)v.setLength(6);}else{v.y-=9.8*d;p.addScaledVector(v,d);v.x*=Math.pow(.985,d*72);v.z*=Math.pow(.985,d*72);}
+ let sx=this.stick.x||0,sy=this.stick.y||0;if(Math.abs(sx)>.15||Math.abs(sy)>.15){p.addScaledVector(right,sx*2.5*d).addScaledVector(f,-sy*2.5*d);}
+ }else{let k=this.keys;p.addScaledVector(f,((k.KeyW?1:0)-(k.KeyS?1:0))*3*d).addScaledVector(right,((k.KeyD?1:0)-(k.KeyA?1:0))*3*d);v.y-=9.8*d;p.y+=v.y*d;}
+ for(let i=0;i<3;i++){let c=hit(p.x,p.y+.75,p.z,.65);if(!c)break;p.x+=c.x*c.dep;p.y+=c.y*c.dep;p.z+=c.z*c.dep;let vn=v.x*c.x+v.y*c.y+v.z*c.z;if(vn<0){v.x-=vn*c.x;v.y-=vn*c.y;v.z-=vn*c.z;}}
+ if(p.y< -3){p.set(0,0,8);v.set(0,0,0);this.last={};}this.el.object3D.position.copy(p);
+ if(vr){let hp=new V();head.object3D.getWorldPosition(hp);for(let k of ['left','right']){let hand=document.querySelector('#'+k),arm=document.querySelector('#'+k+'Arm'),end=new V();hand.object3D.getWorldPosition(end);let shoulder=hp.clone().addScaledVector(right,k==='left'?-.22:.22);shoulder.y-=.3;let dir=end.clone().sub(shoulder),len=dir.length();arm.object3D.position.copy(shoulder).addScaledVector(dir,.5);arm.object3D.quaternion.setFromUnitVectors(new V(0,1,0),dir.normalize());arm.object3D.scale.set(1,len,1);}}
+}
+});
+window.blocks=[];
+</script>
+<a-scene background="color:#a8e7ff" fog="type:linear;color:#b9eaff;near:35;far:90" renderer="antialias:false; colorManagement:false" vr-mode-ui="enabled:true">
+<a-assets></a-assets><a-entity light="type:ambient;intensity:1.1"></a-entity><a-entity light="type:directional;intensity:1.1" position="4 12 5"></a-entity>
+<a-plane rotation="-90 0 0" width="100" height="100" color="#27bce0" position="0 -1.4 -8"></a-plane>
+<a-entity id="rig" course><a-entity id="head" camera look-controls position="0 1.6 0"></a-entity><a-entity id="left" tracked-controls="hand:left;space:grip"><a-box width=".23" height=".12" depth=".28" color="#ff55ad"></a-box><a-box position="-.14 0 -.04" width=".09" height=".1" depth=".17" color="#ff55ad"></a-box></a-entity><a-entity id="right" tracked-controls="hand:right;space:grip"><a-box width=".23" height=".12" depth=".28" color="#64e8ff"></a-box><a-box position=".14 0 -.04" width=".09" height=".1" depth=".17" color="#64e8ff"></a-box></a-entity></a-entity>
+<a-entity id="leftArm"><a-cylinder radius=".105" height="1" color="#ff55ad"></a-cylinder></a-entity><a-entity id="rightArm"><a-cylinder radius=".105" height="1" color="#64e8ff"></a-cylinder></a-entity>
+</a-scene>
+<script>
+const scene=document.querySelector('a-scene');const pink='#f5429c',purple='#7950d7',gold='#ffd34b',blue='#39c9ef',green='#65d785';
+function box(x,y,z,w,h,l,color,solid=true,parent=scene){let e=document.createElement('a-box');for(let [k,v] of Object.entries({position:`${x} ${y} ${z}`,width:w,height:h,depth:l,color}))e.setAttribute(k,v);parent.appendChild(e);if(solid)blocks.push({el:e,w,h,l});return e}
+function ball(x,y,z,r,c){let e=document.createElement('a-sphere');e.setAttribute('position',`${x} ${y} ${z}`);e.setAttribute('radius',r);e.setAttribute('color',c);scene.appendChild(e)}
+function group(x,y,z,anim){let e=document.createElement('a-entity');e.setAttribute('position',`${x} ${y} ${z}`);if(anim)e.setAttribute('animation',anim);scene.appendChild(e);return e}
+function sign(x,y,z,txt){let e=document.createElement('a-text');e.setAttribute('value',txt);e.setAttribute('align','center');e.setAttribute('color','#ffffff');e.setAttribute('width',4);e.setAttribute('position',`${x} ${y} ${z}`);scene.appendChild(e)}
+box(0,-.2,8,5,.4,5,purple);sign(0,1.8,6,'START');
+// rotating sweeper
+box(0,-.25,2,5,.5,4,purple);let g=group(0,.35,2,'property:rotation;to:0 360 0;dur:4200;loop:true;easing:linear');box(0,0,0,4,.25,.3,pink,true,g);box(0,0,0,.3,.25,3,pink,true,g);ball(0,.3,2,.35,gold);
+// stepping stones and moving platforms
+for(let i=0;i<5;i++){let z=-2-i*1.7;let x=i%2?1:-1;box(x,-.15,z,1.4,.3,1.2,i%2?pink:gold)}
+let m=group(0,0,-11,'property:position;from:-2 0 -11;to:2 0 -11;dir:alternate;dur:2300;loop:true;easing:easeInOutSine');box(0,-.15,0,2,.3,1.8,pink,true,m);
+box(0,-.2,-14,5,.4,3,purple);let p=group(0,1.1,-14,'property:rotation;from:0 0 -55;to:0 0 55;dir:alternate;dur:1800;loop:true;easing:easeInOutSine');box(0,-.4,0,.25,1.5,.25,gold,false,p);box(0,-1,0,1,.5,.7,pink,true,p);
+for(let i=0;i<4;i++)box(0,-.15,-17-i*1.6,2,.3,1.3,i%2?blue:gold);
+let gate=group(0,0,-23,'property:position;from:-1.8 0 -23;to:1.8 0 -23;dir:alternate;dur:2000;loop:true;easing:easeInOutSine');box(0,.6,0,1.4,1.2,.3,pink,true,gate);box(0,-.2,-24,5,.4,4,purple);box(0,-.2,-28,5,.4,4,gold);sign(0,2,-28,'FINISH!');
+for(let i=0;i<8;i++){let z=8-i*5;for(let side of [-1,1]){let x=side*(6+(i%2)*2);box(x,-.6,z,2,1.5,2,green,false);box(x,.5,z,.2,1.5,.2,'#936341',false);ball(x,1.5,z,.9,i%2?pink:green)}}
+</script></body></html>
